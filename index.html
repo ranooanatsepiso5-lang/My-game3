@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Gemini Mobile Sandbox Ultra</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: sans-serif; touch-action: none; }
+        canvas { display: block; }
+        
+        #topUI { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; pointer-events: none; }
+        .stat-box { background: rgba(0,0,0,0.85); padding: 10px; border-radius: 8px; border: 1px solid #00ffcc; }
+        .bar-bg { width: 100px; height: 6px; background: #222; border-radius: 3px; margin-top: 4px; }
+        #hpBar { height: 100%; background: #ff4757; width: 100%; transition: 0.3s; }
+        #moneyText { color: #2ed573; font-weight: bold; font-size: 18px; }
+
+        /* Minimap */
+        #minimap { position: absolute; top: 10px; right: 10px; width: 100px; height: 100px; background: rgba(0,0,0,0.7); border: 2px solid #555; border-radius: 4px; }
+        #mapDot { position: absolute; width: 4px; height: 4px; background: #00ffcc; border-radius: 50%; }
+
+        /* Controls */
+        #joystick { position: absolute; bottom: 40px; left: 40px; width: 100px; height: 100px; background: rgba(255,255,255,0.05); border-radius: 50%; border: 2px solid rgba(255,255,255,0.1); }
+        #stick { position: absolute; width: 40px; height: 40px; background: rgba(255,255,255,0.3); border-radius: 50%; top: 30px; left: 30px; }
+        #actionBtn { position: absolute; bottom: 50px; right: 40px; width: 70px; height: 70px; background: rgba(0,255,204,0.3); border-radius: 50%; color: white; display: flex; align-items: center; justify-content: center; font-size: 12px; border: 2px solid #00ffcc; }
+    </style>
+</head>
+<body>
+
+<div id="topUI">
+    <div class="stat-box">
+        <div id="moneyText">$0</div>
+        <div class="bar-bg"><div id="hpBar"></div></div>
+    </div>
+</div>
+
+<div id="minimap"><div id="mapDot"></div></div>
+
+<div id="joystick"><div id="stick"></div></div>
+<div id="actionBtn">ATTACK</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+    const mapDot = document.getElementById("mapDot");
+
+    let state = JSON.parse(localStorage.getItem('gemini_final_save')) || {
+        x: 2500, y: 2500, cash: 100, hp: 100, owned: []
+    };
+
+    let worldSize = 5000;
+    let npcs = [];
+    let joystick = { active: false, startX: 0, startY: 0, moveX: 0, moveY: 0 };
+    
+    for(let i=0; i<50; i++) {
+        npcs.push({ x: Math.random()*worldSize, y: Math.random()*worldSize, hp: 100, type: Math.random() > 0.9 ? 'boss' : 'civ' });
+    }
+
+    // Touch Logic
+    const joyContainer = document.getElementById("joystick");
+    joyContainer.addEventListener("touchstart", e => {
+        joystick.active = true;
+        let rect = joyContainer.getBoundingClientRect();
+        joystick.startX = rect.left + rect.width/2;
+        joystick.startY = rect.top + rect.height/2;
+    });
+
+    window.addEventListener("touchmove", e => {
+        if (!joystick.active) return;
+        let touch = e.touches[0];
+        let dx = touch.clientX - joystick.startX;
+        let dy = touch.clientY - joystick.startY;
+        let angle = Math.atan2(dy, dx);
+        let dist = Math.min(Math.hypot(dx, dy), 40);
+        joystick.moveX = Math.cos(angle) * (dist / 8);
+        joystick.moveY = Math.sin(angle) * (dist / 8);
+        document.getElementById("stick").style.transform = `translate(${Math.cos(angle)*dist}px, ${Math.sin(angle)*dist}px)`;
+    });
+
+    window.addEventListener("touchend", () => {
+        joystick.active = false; joystick.moveX = 0; joystick.moveY = 0;
+        document.getElementById("stick").style.transform = `translate(0,0)`;
+    });
+
+    document.getElementById("actionBtn").addEventListener("touchstart", () => {
+        npcs.forEach(n => {
+            if(Math.hypot(state.x - n.x, state.y - n.y) < 70) {
+                n.hp -= 34;
+                if(n.hp <= 0) { state.cash += 20; n.x = Math.random()*worldSize; n.hp = 100; }
+            }
+        });
+    });
+
+    function update() {
+        state.x = Math.max(0, Math.min(worldSize, state.x + joystick.moveX));
+        state.y = Math.max(0, Math.min(worldSize, state.y + joystick.moveY));
+        
+        // Update Minimap
+        mapDot.style.left = (state.x / worldSize * 100) + "%";
+        mapDot.style.top = (state.y / worldSize * 100) + "%";
+
+        document.getElementById("moneyText").innerText = "$" + Math.floor(state.cash);
+        document.getElementById("hpBar").style.width = state.hp + "%";
+        localStorage.setItem('gemini_final_save', JSON.stringify(state));
+    }
+
+    function draw() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        let cx = state.x - canvas.width/2, cy = state.y - canvas.height/2;
+
+        ctx.fillStyle = "#0a0a0a";
+        ctx.fillRect(0,0, canvas.width, canvas.height);
+
+        // Grid lines for speed feel
+        ctx.strokeStyle = "#111";
+        for(let i=0; i<worldSize; i+=200) {
+            ctx.beginPath(); ctx.moveTo(i-cx, 0-cy); ctx.lineTo(i-cx, worldSize-cy); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(0-cx, i-cy); ctx.lineTo(worldSize-cx, i-cy); ctx.stroke();
+        }
+
+        npcs.forEach(n => {
+            ctx.fillStyle = n.type === 'boss' ? "#ff4757" : "#555";
+            ctx.fillRect(n.x - cx, n.y - cy, 20, 20);
+        });
+
+        ctx.fillStyle = "#00ffcc";
+        ctx.shadowBlur = 10; ctx.shadowColor = "#00ffcc";
+        ctx.fillRect(canvas.width/2 - 10, canvas.height/2 - 10, 20, 20);
+    }
+
+    function loop() { update(); draw(); requestAnimationFrame(loop); }
+    loop();
+</script>
+</body>
+</html>
